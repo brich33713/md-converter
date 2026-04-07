@@ -73,38 +73,64 @@
     }
 
     function smartFormatMarkdown(text) {
-        const lines = normalizeLineEndings(text).split("\n");
-        const output = [];
+    const lines = normalizeLineEndings(text).split("\n");
+    const output = [];
 
-        for (let i = 0; i < lines.length; i++) {
-            const originalLine = lines[i];
-            const trimmed = originalLine.trim();
+    for (let i = 0; i < lines.length; i++) {
+        let line = lines[i];
+        const trimmed = line.trim();
 
-            if (isBlank(trimmed)) {
-                output.push("");
-                continue;
-            }
-
-            const formatted = formatLine(originalLine);
-
-            if (
-                /^#\s/.test(formatted) ||
-                /^##\s/.test(formatted) ||
-                /^###\s/.test(formatted)
-            ) {
-                if (output.length > 0 && output[output.length - 1] !== "") {
-                    output.push("");
-                }
-
-                output.push(formatted);
-                continue;
-            }
-
-            output.push(originalLine);
+        if (isBlank(trimmed)) {
+            output.push("");
+            continue;
         }
 
-        return output.join("\n");
+        // =========================
+        // 🎭 Dialogue Detection
+        // =========================
+        const speakerMatch = trimmed.match(/^([A-Za-z][A-Za-z0-9\s()'.-]*):$/);
+
+        if (speakerMatch) {
+            const speaker = speakerMatch[1];
+
+            // Look ahead for next non-empty line
+            let j = i + 1;
+            while (j < lines.length && isBlank(lines[j])) j++;
+
+            if (j < lines.length) {
+                const dialogue = lines[j].trim();
+
+                output.push(`**${speaker}:**  `);
+                output.push(dialogue);
+
+                i = j; // skip dialogue line
+                continue;
+            }
+        }
+
+        // =========================
+        // 📚 Heading Formatting
+        // =========================
+        const formatted = formatLine(line);
+
+        if (
+            /^#\s/.test(formatted) ||
+            /^##\s/.test(formatted) ||
+            /^###\s/.test(formatted)
+        ) {
+            if (output.length > 0 && output[output.length - 1] !== "") {
+                output.push("");
+            }
+
+            output.push(formatted);
+            continue;
+        }
+
+        output.push(line);
     }
+
+    return output.join("\n");
+}
 
     function transformToMarkdown(text) {
         let result = normalizeLineEndings(text);
