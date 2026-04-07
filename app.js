@@ -72,65 +72,139 @@
         return line;
     }
 
-    function smartFormatMarkdown(text) {
-    const lines = normalizeLineEndings(text).split("\n");
-    const output = [];
-
-    for (let i = 0; i < lines.length; i++) {
-        let line = lines[i];
+    function isDialogueLabel(line) {
         const trimmed = line.trim();
-
-        if (isBlank(trimmed)) {
-            output.push("");
-            continue;
-        }
-
-        // =========================
-        // 🎭 Dialogue Detection
-        // =========================
-        const speakerMatch = trimmed.match(/^([A-Za-z][A-Za-z0-9\s()'.-]*):$/);
-
-        if (speakerMatch) {
-            const speaker = speakerMatch[1];
-
-            // Look ahead for next non-empty line
-            let j = i + 1;
-            while (j < lines.length && isBlank(lines[j])) j++;
-
-            if (j < lines.length) {
-                const dialogue = lines[j].trim();
-
-                output.push(`**${speaker}:**  `);
-                output.push(dialogue);
-
-                i = j; // skip dialogue line
-                continue;
-            }
-        }
-
-        // =========================
-        // 📚 Heading Formatting
-        // =========================
-        const formatted = formatLine(line);
-
-        if (
-            /^#\s/.test(formatted) ||
-            /^##\s/.test(formatted) ||
-            /^###\s/.test(formatted)
-        ) {
-            if (output.length > 0 && output[output.length - 1] !== "") {
-                output.push("");
-            }
-
-            output.push(formatted);
-            continue;
-        }
-
-        output.push(line);
+        return /^([A-Za-z][A-Za-z0-9\s()'.-]*):$/.test(trimmed);
     }
 
-    return output.join("\n");
-}
+    function getDialogueSpeaker(line) {
+        const trimmed = line.trim();
+        const match = trimmed.match(/^([A-Za-z][A-Za-z0-9\s()'.-]*):$/);
+        return match ? match[1] : null;
+    }
+
+    function isCaptionLabel(line) {
+        return /^Caption:$/i.test(line.trim());
+    }
+
+    function isPotentialListItem(line) {
+        const trimmed = line.trim();
+
+        if (!trimmed) return false;
+        if (/^#/.test(trimmed)) return false;
+        if (/^Chapter\s+\d+\s+[—-]\s+.+$/i.test(trimmed)) return false;
+        if (/^PAGE\s+\d+$/i.test(trimmed)) return false;
+        if (/^Panel\s+\d+$/i.test(trimmed)) return false;
+        if (sectionHeadings.has(trimmed)) return false;
+        if (isDialogueLabel(trimmed)) return false;
+        if (isCaptionLabel(trimmed)) return false;
+
+        return true;
+    }
+
+    function smartFormatMarkdown(text) {
+        const lines = normalizeLineEndings(text).split("\n");
+        const output = [];
+
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i];
+            const trimmed = line.trim();
+
+            if (isBlank(trimmed)) {
+                output.push("");
+                continue;
+            }
+
+            // Dialogue labels like:
+            // Adrian:
+            // Adrian (off):
+            if (isDialogueLabel(line) && !isCaptionLabel(line)) {
+                const speaker = getDialogueSpeaker(line);
+
+                let j = i + 1;
+                while (j < lines.length && isBlank(lines[j])) {
+                    j++;
+                }
+
+                if (j < lines.length) {
+                    const dialogue = lines[j].trim();
+                    output.push(`**${speaker}:**  `);
+                    output.push(dialogue);
+                    i = j;
+                    continue;
+                }
+            }
+
+            // Caption:
+            if (isCaptionLabel(line)) {
+                let j = i + 1;
+                while (j < lines.length && isBlank(lines[j])) {
+                    j++;
+                }
+
+                if (j < lines.length) {
+                    const captionText = lines[j].trim();
+                    output.push(`**Caption:**  `);
+                    output.push(captionText);
+                    i = j;
+                    continue;
+                }
+            }
+
+            // Headings
+            const formatted = formatLine(line);
+            if (
+                /^#\s/.test(formatted) ||
+                /^##\s/.test(formatted) ||
+                /^###\s/.test(formatted)
+            ) {
+                if (output.length > 0 && output[output.length - 1] !== "") {
+                    output.push("");
+                }
+
+                output.push(formatted);
+                continue;
+            }
+
+            // Convert simple trailing colon blocks into bullet lists
+            // Example:
+            // Close on Elias’s eyes tracking several things at once:
+            //
+            // the crossing timer
+            // a woman juggling keys...
+            if (/:$/.test(trimmed) && !isDialogueLabel(line) && !isCaptionLabel(line)) {
+                let j = i + 1;
+
+                while (j < lines.length && isBlank(lines[j])) {
+                    j++;
+                }
+
+                const listItems = [];
+                let k = j;
+
+                while (k < lines.length && isPotentialListItem(lines[k])) {
+                    listItems.push(lines[k].trim());
+                    k++;
+                }
+
+                if (listItems.length >= 2) {
+                    output.push(trimmed);
+                    output.push("");
+
+                    for (const item of listItems) {
+                        output.push(`- ${item}  `);
+                    }
+
+                    i = k - 1;
+                    continue;
+                }
+            }
+
+            output.push(line);
+        }
+
+        return output.join("\n");
+    }
 
     function transformToMarkdown(text) {
         let result = normalizeLineEndings(text);
